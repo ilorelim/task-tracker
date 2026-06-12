@@ -1,0 +1,113 @@
+---
+  - name: Configuration servers
+    hosts: app_servers
+    become: true
+
+    vars:
+      deploy_user: deploy
+      deploy_group: deploy
+      app_dir: /opt/task-tracker
+      backup_dir: /opt/backups/postgres
+      backup_script_path: /opt/task-tracker/backup_postgres.sh
+    tasks:
+      - name: Update apt cache
+        apt:
+          update_cache: true
+          cache_valid_time: 3600
+      - name: Upgrade system packages
+        apt:
+          upgrade: dist
+      - name: Installing required packages
+        apt:
+          name:
+            - docker.io
+            - docker-compose-v2
+            - python3
+            - python3-pip
+            - curl
+          state: present
+      - name: Start and enable docker services
+        service:
+          name: docker
+          state: started
+          enabled: true
+      - name: Create deploy group
+        group:
+          name: "{{ deploy_group }}"
+          state: present
+      - name: Create deploy user and add it to docker group
+        user:
+          name: "{{ deploy_user }}"
+          group: "{{ deploy_group }}"
+          groups: docker
+          append: true
+          shell: /bin/bash
+          create_home: true
+          state: present
+      - name: Create application root directory
+        file:
+          path: "{{ app_dir }}"
+          state: directory
+          owner: "{{ deploy_user }}"
+          group: "{{ deploy_group }}"
+          mode: "0755"
+      - name: Create application directory
+        file:
+          path: "{{ app_dir }}/app"
+          state: directory
+          owner: "{{ deploy_user }}"
+          group: "{{ deploy_group }}"
+          mode: "0755"
+      - name: Copy docker-compose.yml
+        copy:
+          src: ../docker-compose.yml
+          dest: "{{ app_dir }}/docker-compose.yml"
+          owner: "{{ deploy_user }}"
+          group: "{{ deploy_group }}"
+          mode: "0644"
+      - name: Copy application Dockerfile
+        copy:
+          src: ../app/Dockerfile
+          dest: "{{ app_dir }}/app/Dockerfile"
+          owner: "{{ deploy_user }}"
+          group: "{{ deploy_group }}"
+          mode: "0644"
+      - name: Copy application requirements.txt
+        copy:
+          src: ../app/requirements.txt
+          dest: "{{ app_dir }}/app/requirements.txt"
+          owner: "{{ deploy_user }}"
+          group: "{{ deploy_group }}"
+          mode: "0644"
+      - name: Copy application main.py
+        copy:
+          src: ../app/main.py
+          dest: "{{ app_dir }}/app/main.py"
+          owner: "{{ deploy_user }}"
+          group: "{{ deploy_group }}"
+          mode: "0644"
+      - name: Create postgres backup directiory
+        file:
+          path: "{{ backup_dir }}"
+          state: directory
+          owner: root
+          group: root
+          mode: "0755"
+      - name: Copy postgresql script
+        copy:
+          src: ../scripts/backup_sql.sh
+          dest: "{{ backup_script_path }}"
+          owner: root
+          group: root
+          mode: "0755"
+      - name: Add backup cron job
+        cron:
+          name: "Postgres daily backup"
+          minute: "0"
+          hour: "3"
+          job: "{{ backup_script_path }}"
+          user: root
+      - name: Start docker Compose stack
+        command: docker compose up -d --build
+        args:
+          chdir: "{{ app_dir }}"
